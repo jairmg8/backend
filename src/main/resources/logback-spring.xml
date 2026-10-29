@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logback de SIMAP (Spring Boot lo carga automaticamente por llamarse logback-spring.xml).
+
+  Archivos en ${LOG_PATH} (por defecto ./logs):
+    simap.log            log general de la aplicacion
+    simap-acceso.log     una linea por peticion HTTP (RegistroPeticionesFilter)
+    simap-seguridad.log  eventos de seguridad: LOGIN_OK, LOGIN_FALLIDO, LOGIN_BLOQUEADO, ACCESO_DENEGADO,
+                         LIMITE_EXCEDIDO, DATO_PERSONAL (EventosSeguridad)
+    simap-errores.log    solo errores, para revisarlos rapido
+  Rotacion: diaria o al llegar a 10 MB, comprimida en historial/, con limite de dias y de espacio.
+  Cada linea lleva el requestId de la peticion ([%X{requestId}]) para seguirla entre archivos.
+
+  Perfiles: con "prod" no se escribe en consola; en cualquier otro perfil (desarrollo) si.
+-->
+<configuration>
+    <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+    <springProperty scope="context" name="LOG_DIR" source="logging.file.path" defaultValue="logs"/>
+
+    <property name="PATRON_ARCHIVO"
+              value="%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:--}] [%thread] %logger{40} - %msg%n"/>
+    <property name="PATRON_CONSOLA"
+              value="%clr(%d{HH:mm:ss.SSS}){faint} %clr(%5p) %clr([%X{requestId:--}]){magenta} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx"/>
+
+    <!-- ===================== Appenders ===================== -->
+    <appender name="CONSOLA" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder>
+            <pattern>${PATRON_CONSOLA}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="ARCHIVO" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/simap.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/historial/simap-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATRON_ARCHIVO}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="ACCESO" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/simap-acceso.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/historial/simap-acceso-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATRON_ARCHIVO}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- Seguridad: se conserva mas tiempo (90 dias) para investigar incidentes -->
+    <appender name="SEGURIDAD" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_DIR}/simap-seguridad.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/historial/simap-seguridad-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>90</maxHistory>
+            <totalSizeCap>500MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATRON_ARCHIVO}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <appender name="ERRORES" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <file>${LOG_DIR}/simap-errores.log</file>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_DIR}/historial/simap-errores-%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>10MB</maxFileSize>
+            <maxHistory>60</maxHistory>
+            <totalSizeCap>500MB</totalSizeCap>
+        </rollingPolicy>
+        <encoder>
+            <pattern>${PATRON_ARCHIVO}</pattern>
+            <charset>UTF-8</charset>
+        </encoder>
+    </appender>
+
+    <!-- Escritura asincrona para no frenar las peticiones; discardingThreshold=0: no descarta ningun nivel -->
+    <appender name="ASYNC_ARCHIVO" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <appender-ref ref="ARCHIVO"/>
+    </appender>
+    <appender name="ASYNC_ACCESO" class="ch.qos.logback.classic.AsyncAppender">
+        <queueSize>2048</queueSize>
+        <discardingThreshold>0</discardingThreshold>
+        <appender-ref ref="ACCESO"/>
+    </appender>
+
+    <!-- ===================== Niveles de librerias ===================== -->
+    <logger name="org.hibernate.SQL" level="WARN"/>
+    <logger name="org.apache.catalina" level="WARN"/>
+    <logger name="com.zaxxer.hikari" level="WARN"/>
+
+    <!-- ===================== Desarrollo (cualquier perfil distinto de prod) ===================== -->
+    <springProfile name="!prod">
+        <logger name="pe.edu.utp.simap.ACCESO" level="INFO" additivity="false">
+            <appender-ref ref="ASYNC_ACCESO"/>
+            <appender-ref ref="ERRORES"/>
+            <appender-ref ref="CONSOLA"/>
+        </logger>
+        <logger name="pe.edu.utp.simap.SEGURIDAD" level="INFO" additivity="false">
+            <appender-ref ref="SEGURIDAD"/>
+            <appender-ref ref="ASYNC_ARCHIVO"/>
+            <appender-ref ref="CONSOLA"/>
+        </logger>
+        <root level="INFO">
+            <appender-ref ref="CONSOLA"/>
+            <appender-ref ref="ASYNC_ARCHIVO"/>
+            <appender-ref ref="ERRORES"/>
+        </root>
+    </springProfile>
+
+    <!-- ===================== Produccion (SPRING_PROFILES_ACTIVE=prod) ===================== -->
+    <springProfile name="prod">
+        <logger name="pe.edu.utp.simap.ACCESO" level="INFO" additivity="false">
+            <appender-ref ref="ASYNC_ACCESO"/>
+            <appender-ref ref="ERRORES"/>
+        </logger>
+        <logger name="pe.edu.utp.simap.SEGURIDAD" level="INFO" additivity="false">
+            <appender-ref ref="SEGURIDAD"/>
+            <appender-ref ref="ASYNC_ARCHIVO"/>
+        </logger>
+        <root level="INFO">
+            <appender-ref ref="ASYNC_ARCHIVO"/>
+            <appender-ref ref="ERRORES"/>
+        </root>
+    </springProfile>
+</configuration>

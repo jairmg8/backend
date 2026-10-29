@@ -6,6 +6,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import pe.edu.utp.simap.config.SimapProperties;
 import pe.edu.utp.simap.exception.ApiException;
+import pe.edu.utp.simap.logging.EventosSeguridad;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -48,8 +49,12 @@ public class IntentosLoginService {
     }
 
     public void fallo(String email, String ip) {
-        registrarFallo(porCuentaIp, clave(email, ip), cfg.maxIntentos());
-        registrarFallo(porCuenta, normal(email), cfg.maxIntentosPorCuenta());
+        if (registrarFallo(porCuentaIp, clave(email, ip), cfg.maxIntentos())) {
+            EventosSeguridad.loginBloqueado(email, ip, "cuenta+ip", cfg.bloqueoMinutos());
+        }
+        if (registrarFallo(porCuenta, normal(email), cfg.maxIntentosPorCuenta())) {
+            EventosSeguridad.loginBloqueado(email, ip, "cuenta", cfg.bloqueoMinutos());
+        }
     }
 
     public void exito(String email, String ip) {
@@ -57,7 +62,8 @@ public class IntentosLoginService {
         porCuenta.remove(normal(email));
     }
 
-    private void registrarFallo(Map<String, Registro> mapa, String clave, int max) {
+    /** @return true si este fallo dejo bloqueada la clave */
+    private boolean registrarFallo(Map<String, Registro> mapa, String clave, int max) {
         Registro r = mapa.computeIfAbsent(clave, k -> new Registro());
         synchronized (r) {
             if (r.bloqueadoHasta != null && r.bloqueadoHasta.isBefore(Instant.now())) {
@@ -68,8 +74,9 @@ public class IntentosLoginService {
             r.ultimo = Instant.now();
             if (r.fallos >= max) {
                 r.bloqueadoHasta = Instant.now().plus(Duration.ofMinutes(cfg.bloqueoMinutos()));
-                log.warn("Login bloqueado temporalmente para {}", clave);
+                return true;
             }
+            return false;
         }
     }
 

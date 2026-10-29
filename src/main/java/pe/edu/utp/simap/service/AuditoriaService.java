@@ -41,6 +41,8 @@ public class AuditoriaService {
         }
         a.setDetalle(aJson(detalle));
         repo.save(a);
+        // El detalle (comentarios, observaciones) queda solo en la BD; el log registra el hecho.
+        log.info("AUDITORIA {} {} id={} usuario={}", accion, tabla, idRegistro, idUsuario == null ? "anonimo" : idUsuario);
     }
 
     private String aJson(Map<String, ?> detalle) {

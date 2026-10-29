@@ -6,7 +6,10 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.slf4j.MDC;
 import pe.edu.utp.simap.config.SimapProperties;
+import pe.edu.utp.simap.logging.EventosSeguridad;
+import pe.edu.utp.simap.logging.RegistroPeticionesFilter;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -59,14 +62,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         response.setHeader("X-RateLimit-Limit", String.valueOf(limite));
         response.setHeader("X-RateLimit-Remaining", String.valueOf(r.restantes()));
         if (!r.permitido()) {
-            log.warn("Rate limit excedido: categoria={} ip={} uri={}", categoria, ip, uri);
+            EventosSeguridad.limiteExcedido(categoria, ip, uri);
             response.setStatus(429);
             response.setHeader("Retry-After", String.valueOf(r.esperarSegundos()));
             response.setContentType("application/json");
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.getWriter().write("{\"fecha\":\"" + OffsetDateTime.now() + "\",\"status\":429,"
                     + "\"error\":\"Too Many Requests\",\"mensaje\":\"Demasiadas solicitudes. Intente nuevamente en "
-                    + r.esperarSegundos() + " segundos\"}");
+                    + r.esperarSegundos() + " segundos\",\"requestId\":\"" + MDC.get(RegistroPeticionesFilter.MDC_REQUEST_ID) + "\"}");
             return;
         }
         chain.doFilter(request, response);

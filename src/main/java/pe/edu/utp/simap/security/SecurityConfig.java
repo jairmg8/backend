@@ -16,11 +16,18 @@ import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
+import org.springframework.security.oauth2.server.resource.web.access.BearerTokenAccessDeniedHandler;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 import pe.edu.utp.simap.config.SimapProperties;
+import pe.edu.utp.simap.logging.EventosSeguridad;
+import pe.edu.utp.simap.logging.RegistroPeticionesFilter;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
@@ -42,6 +49,8 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
+        AuthenticationEntryPoint sinSesion = registrar401(new BearerTokenAuthenticationEntryPoint());
+        AccessDeniedHandler sinPermiso = registrar403(new BearerTokenAccessDeniedHandler());
         http
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(c -> c.configurationSource(corsConfigurationSource()))
@@ -52,11 +61,32 @@ public class SecurityConfig {
                         .requestMatchers("/api/public/**").permitAll()
                         .requestMatchers("/error").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtAuthenticationConverter())))
+                .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                        .authenticationEntryPoint(sinSesion)
+                        .accessDeniedHandler(sinPermiso))
+                .exceptionHandling(e -> e.authenticationEntryPoint(sinSesion).accessDeniedHandler(sinPermiso))
+                // Log de acceso y requestId: primero de la cadena, para registrar tambien los 401/403/429
+                .addFilterAfter(new RegistroPeticionesFilter(props.seguridad().confiarProxy()), SecurityContextHolderFilter.class)
                 // Cabeceras seguras y rate limiting ANTES de procesar el token
                 .addFilterBefore(new CabecerasSeguridadFilter(), BearerTokenAuthenticationFilter.class)
                 .addFilterBefore(new RateLimitFilter(rateLimiter, props), BearerTokenAuthenticationFilter.class);
         return http.build();
+    }
+
+    /** Registra en el log de seguridad los 401 (sin token, token vencido o alterado) y responde como siempre. */
+    private static AuthenticationEntryPoint registrar401(AuthenticationEntryPoint delegado) {
+        return (request, response, ex) -> {
+            EventosSeguridad.accesoDenegado(401, request.getMethod(), request.getRequestURI(), ex.getClass().getSimpleName());
+            delegado.commence(request, response, ex);
+        };
+    }
+
+    /** Registra en el log de seguridad los 403 detectados por la cadena de filtros. */
+    private static AccessDeniedHandler registrar403(AccessDeniedHandler delegado) {
+        return (request, response, ex) -> {
+            EventosSeguridad.accesoDenegado(403, request.getMethod(), request.getRequestURI(), ex.getClass().getSimpleName());
+            delegado.handle(request, response, ex);
+        };
     }
 
     private SecretKey secretKey() {
@@ -105,7 +135,8 @@ public class SecurityConfig {
         cfg.setAllowedOriginPatterns(props.cors().origenes());
         cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cfg.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With"));
-        cfg.setExposedHeaders(List.of("Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining"));
+        cfg.setExposedHeaders(List.of("Content-Disposition", "Retry-After", "X-RateLimit-Limit", "X-RateLimit-Remaining",
+                RegistroPeticionesFilter.CABECERA));
         cfg.setAllowCredentials(false);
         cfg.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

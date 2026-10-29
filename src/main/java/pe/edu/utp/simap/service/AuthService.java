@@ -8,6 +8,7 @@ import org.springframework.transaction.annotation.Transactional;
 import pe.edu.utp.simap.dto.AuthDtos.*;
 import pe.edu.utp.simap.entity.Usuario;
 import pe.edu.utp.simap.exception.ApiException;
+import pe.edu.utp.simap.logging.EventosSeguridad;
 import pe.edu.utp.simap.repository.UsuarioRepository;
 import pe.edu.utp.simap.security.IntentosLoginService;
 import pe.edu.utp.simap.security.JwtService;
@@ -41,15 +42,19 @@ public class AuthService {
         boolean ok = passwordEncoder.matches(req.password(), u != null ? u.getPasswordHash() : HASH_FICTICIO) && u != null;
         if (!ok) {
             intentos.fallo(email, ip);
+            EventosSeguridad.loginFallido(email, ip, u == null ? "usuario inexistente" : "contrasena incorrecta");
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Email o contrasena incorrectos");
         }
         if (!Boolean.TRUE.equals(u.getActivo())) {
+            EventosSeguridad.loginFallido(email, ip, "usuario inactivo");
             throw new ApiException(HttpStatus.FORBIDDEN, "El usuario esta inactivo");
         }
         if (sancionService.usuarioSuspendido(u.getId())) {
+            EventosSeguridad.loginFallido(email, ip, "suspension vigente");
             throw new ApiException(HttpStatus.FORBIDDEN, "El usuario tiene una suspension de acceso vigente");
         }
         intentos.exito(email, ip);
+        EventosSeguridad.loginExitoso(email, ip, u.getId(), u.getRol().getNombre());
         var token = jwtService.generar(u);
         return new LoginResponse(token.token(), token.expiraEn().atOffset(ZoneOffset.UTC), sesion(u));
     }

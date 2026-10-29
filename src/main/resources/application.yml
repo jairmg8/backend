@@ -83,5 +83,8 @@ simap:
     password: ${ADMIN_PASSWORD:Admin123*}
 
 logging:
+  # Carpeta de los logs (Logback, ver logback-spring.xml). En produccion: LOG_PATH=/var/log/simap
+  file:
+    path: ${LOG_PATH:logs}
   level:
     pe.edu.utp.simap: INFO

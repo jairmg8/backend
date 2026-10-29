@@ -1,7 +1,9 @@
 package pe.edu.utp.simap.exception;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -17,6 +19,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import pe.edu.utp.simap.logging.EventosSeguridad;
+import pe.edu.utp.simap.logging.RegistroPeticionesFilter;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -27,15 +31,22 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    public record ErrorDto(OffsetDateTime fecha, int status, String error, String mensaje, Map<String, String> campos) {}
+    /** requestId: codigo que el usuario puede reportar para ubicar el error en los logs. */
+    public record ErrorDto(OffsetDateTime fecha, int status, String error, String mensaje, Map<String, String> campos,
+                           String requestId) {}
 
     private ResponseEntity<ErrorDto> respuesta(HttpStatus status, String mensaje, Map<String, String> campos) {
         return ResponseEntity.status(status)
-                .body(new ErrorDto(OffsetDateTime.now(), status.value(), status.getReasonPhrase(), mensaje, campos));
+                .body(new ErrorDto(OffsetDateTime.now(), status.value(), status.getReasonPhrase(), mensaje, campos,
+                        MDC.get(RegistroPeticionesFilter.MDC_REQUEST_ID)));
     }
 
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ErrorDto> api(ApiException ex) {
+    public ResponseEntity<ErrorDto> api(ApiException ex, HttpServletRequest request) {
+        // 403 de negocio (p. ej. transicion de estado no permitida). Los del login ya los registra AuthService.
+        if (ex.getStatus() == HttpStatus.FORBIDDEN && !"/api/auth/login".equals(request.getRequestURI())) {
+            EventosSeguridad.accesoDenegado(403, request.getMethod(), request.getRequestURI(), ex.getMessage());
+        }
         return respuesta(ex.getStatus(), ex.getMessage(), null);
     }
 
@@ -76,7 +87,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler({AccessDeniedException.class, AuthorizationDeniedException.class})
-    public ResponseEntity<ErrorDto> denegado(Exception ex) {
+    public ResponseEntity<ErrorDto> denegado(Exception ex, HttpServletRequest request) {
+        EventosSeguridad.accesoDenegado(403, request.getMethod(), request.getRequestURI(), "rol sin permiso (@PreAuthorize)");
         return respuesta(HttpStatus.FORBIDDEN, "No tiene permisos para esta operacion", null);
     }
 
@@ -92,8 +104,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorDto> general(Exception ex) {
-        log.error("Error no controlado", ex);
+    public ResponseEntity<ErrorDto> general(Exception ex, HttpServletRequest request) {
+        log.error("Error no controlado en {} {}", request.getMethod(), request.getRequestURI(), ex);
         return respuesta(HttpStatus.INTERNAL_SERVER_ERROR, "Ocurrio un error inesperado", null);
     }
 }

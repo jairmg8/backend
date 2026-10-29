@@ -3,3 +3,8 @@ uploads/
 .idea/
 *.iml
 .vscode/
+
+# Logs de SIMAP (Logback) y volcados de la JVM
+logs/
+*.log
+hs_err_pid*.log

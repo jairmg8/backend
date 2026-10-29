@@ -16,6 +16,7 @@ import pe.edu.utp.simap.dto.PaginaDto;
 import pe.edu.utp.simap.dto.ReporteDtos.*;
 import pe.edu.utp.simap.entity.*;
 import pe.edu.utp.simap.exception.ApiException;
+import pe.edu.utp.simap.logging.EventosSeguridad;
 import pe.edu.utp.simap.repository.*;
 import pe.edu.utp.simap.security.CifradoDatos;
 import pe.edu.utp.simap.security.Roles;
@@ -239,6 +240,7 @@ public class ReporteService {
     private DatosReportanteDto datosReportante(Reporte r, UsuarioActual u) {
         if (r.getDniReportante() == null) return null;
         boolean admin = u.esAlguno(Roles.ADMINISTRADOR);
+        if (admin) EventosSeguridad.datoPersonal(u.id(), r.getId(), "DNI_VISUALIZADO");
         return new DatosReportanteDto(
                 admin ? r.getDniReportante() : CifradoDatos.enmascarar(r.getDniReportante()), admin,
                 r.getEstadoDni(), Boolean.TRUE.equals(r.getAceptaPolitica()), r.getVersionPolitica(),
@@ -268,12 +270,14 @@ public class ReporteService {
         det.put("estadoDni", req.estado());
         if (obs != null) det.put("observacion", obs);
         auditoria.registrar("Reporte", r.getId(), AuditoriaService.UPDATE, u.id(), det);
+        EventosSeguridad.datoPersonal(u.id(), r.getId(), "DNI_" + req.estado());
         reporteRepo.flush();
         return detalle(id);
     }
 
     @Transactional(readOnly = true)
     public PaginaDto<DniReporteDto> bandejaDni(String estado, int pagina, int tamanio) {
+        EventosSeguridad.datoPersonal(UsuarioActual.obtener().map(UsuarioActual::id).orElse(null), null, "BANDEJA_DNI_CONSULTADA");
         Specification<Reporte> spec = (root, query, cb) -> {
             List<Predicate> p = new ArrayList<>();
             p.add(cb.isNotNull(root.get("dniReportante")));
@@ -334,6 +338,7 @@ public class ReporteService {
         detalle.put("estadoNuevo", nuevo.getNombre());
         if (h.getComentario() != null) detalle.put("comentario", h.getComentario());
         auditoria.registrar("Reporte", r.getId(), AuditoriaService.UPDATE, u.id(), detalle);
+        log.info("Reporte {} cambia de {} a {} (usuario {})", r.getId(), anterior.getNombre(), nuevo.getNombre(), u.id());
 
         reporteRepo.flush();
         return detalle(id);
