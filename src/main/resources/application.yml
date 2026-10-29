@@ -1,0 +1,87 @@
+server:
+  port: ${SERVER_PORT:8088}
+  # No exponer detalles internos en los errores
+  error:
+    include-stacktrace: never
+    include-message: never
+    include-binding-errors: never
+    include-exception: false
+  max-http-request-header-size: 16KB
+  tomcat:
+    connection-timeout: 20s
+
+spring:
+  application:
+    name: simap-backend
+  datasource:
+    # SQL Server en Docker (contenedor "sqlserver", puerto 1433)
+    url: ${DB_URL:jdbc:sqlserver://localhost:1433;databaseName=SIMAP;encrypt=true;trustServerCertificate=true}
+    username: ${DB_USER:sa}
+    password: "${DB_PASSWORD:macaUTP*}"
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+  jpa:
+    open-in-view: false
+    hibernate:
+      # El esquema lo gobiernan los scripts SQL de /database; Hibernate no lo modifica.
+      ddl-auto: none
+      naming:
+        # Respeta exactamente los nombres de tablas/columnas del script (IdReporte, FechaReporte...)
+        physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
+    properties:
+      hibernate:
+        format_sql: true
+    show-sql: false
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 110MB
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+
+simap:
+  zona-horaria: America/Lima
+  jwt:
+    # Clave HS256 (minimo 32 caracteres). Cambiala en produccion con la variable JWT_SECRET.
+    secret: ${JWT_SECRET:SIMAP-UTP-clave-secreta-desarrollo-2026-cambiar-en-produccion}
+    expiracion-minutos: ${JWT_EXP_MIN:480}
+  cors:
+    # Incluye IPs de red local para probar desde el celular (npm run start:lan)
+    origenes: "${CORS_ORIGINS:http://localhost:[*],https://localhost:[*],http://127.0.0.1:[*],http://192.168.*:[*],https://192.168.*:[*],http://10.*:[*],https://10.*:[*]}"
+  storage:
+    ruta: ${STORAGE_PATH:./uploads}
+    max-fotos: 5
+    max-videos: 2
+    max-mb-foto: 8
+    max-mb-video: 25
+  anti-abuso:
+    # RNF10: maximo de reportes publicos por IP dentro de la ventana
+    max-reportes: 5
+    ventana-minutos: 10
+    min-caracteres-descripcion: 15
+    # Un formulario completado en menos de este tiempo se considera automatizado (bot)
+    min-tiempo-llenado-ms: 2500
+  seguridad:
+    # Poner en true SOLO si hay un proxy/balanceador propio delante que fije X-Forwarded-For
+    confiar-proxy: ${TRUST_PROXY:false}
+    # Clave AES-256 (Base64 de 32 bytes) para cifrar el DNI. En produccion: variable SIMAP_DATA_KEY
+    #   generar con:  openssl rand -base64 32
+    clave-datos: ${SIMAP_DATA_KEY:U0lNQVAtY2xhdmUtZGF0b3MtREVTQVJST0xMTy0yNiE=}
+    version-politica: "v1.0-2026"
+    rate-limit:
+      habilitado: true
+      login-por-minuto: 10
+      publico-escritura-por-minuto: 10
+      publico-lectura-por-minuto: 120
+      api-por-minuto: 300
+    login:
+      max-intentos: 5
+      max-intentos-por-cuenta: 20
+      bloqueo-minutos: 15
+  admin-inicial:
+    email: ${ADMIN_EMAIL:admin@simap.pe}
+    password: ${ADMIN_PASSWORD:Admin123*}
+
+logging:
+  level:
+    pe.edu.utp.simap: INFO
