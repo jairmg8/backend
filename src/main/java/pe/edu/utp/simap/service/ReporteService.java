@@ -183,8 +183,21 @@ public class ReporteService {
 
     @Transactional(readOnly = true)
     public PaginaDto<ReporteResumenDto> listar(Filtros f, int pagina, int tamanio) {
+        var pageable = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamanio, 1), 100),
+                Sort.by(Sort.Direction.DESC, "fechaReporte"));
+        return PaginaDto.de(reporteRepo.findAll(especificacion(f), pageable), Mapper::resumen);
+    }
+
+    /** R5 exportable: los mismos filtros del panel, hasta ExcelService.MAX_FILAS filas (las mas recientes). */
+    @Transactional(readOnly = true)
+    public List<ReporteResumenDto> paraExportar(Filtros f) {
+        var pageable = PageRequest.of(0, ExcelService.MAX_FILAS, Sort.by(Sort.Direction.DESC, "fechaReporte"));
+        return reporteRepo.findAll(especificacion(f), pageable).map(Mapper::resumen).getContent();
+    }
+
+    private Specification<Reporte> especificacion(Filtros f) {
         ZoneId zona = ZoneId.of(props.zonaHoraria());
-        Specification<Reporte> spec = (root, query, cb) -> {
+        return (root, query, cb) -> {
             List<Predicate> p = new ArrayList<>();
             if (f.idEstado() != null) p.add(cb.equal(root.get("estadoActual").get("id"), f.idEstado()));
             if (f.idTipo() != null) p.add(cb.equal(root.get("tipo").get("id"), f.idTipo()));
@@ -201,9 +214,6 @@ public class ReporteService {
             }
             return cb.and(p.toArray(new Predicate[0]));
         };
-        var pageable = PageRequest.of(Math.max(pagina, 0), Math.min(Math.max(tamanio, 1), 100),
-                Sort.by(Sort.Direction.DESC, "fechaReporte"));
-        return PaginaDto.de(reporteRepo.findAll(spec, pageable), Mapper::resumen);
     }
 
     /* =====================================================================

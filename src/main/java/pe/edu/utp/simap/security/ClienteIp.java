@@ -1,5 +1,6 @@
 package pe.edu.utp.simap.security;
 
+import com.google.common.net.InetAddresses;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
@@ -14,7 +15,8 @@ public final class ClienteIp {
             String xff = request.getHeader("X-Forwarded-For");
             if (xff != null && !xff.isBlank()) {
                 String ip = xff.split(",")[0].trim();
-                if (ip.length() <= 45 && ip.matches("[0-9a-fA-F:.]+")) return ip;
+                // Guava valida que sea una IPv4/IPv6 literal (sin resolver DNS); cualquier otro texto se descarta
+                if (ip.length() <= 45 && InetAddresses.isInetAddress(ip)) return ip;
             }
         }
         return request.getRemoteAddr();

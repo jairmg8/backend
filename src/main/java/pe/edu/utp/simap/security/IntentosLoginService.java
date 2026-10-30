@@ -1,8 +1,8 @@
 package pe.edu.utp.simap.security;
 
+import com.google.common.cache.CacheBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import pe.edu.utp.simap.config.SimapProperties;
 import pe.edu.utp.simap.exception.ApiException;
@@ -12,7 +12,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Proteccion contra fuerza bruta:
@@ -29,12 +28,26 @@ public class IntentosLoginService {
         Instant ultimo = Instant.now();
     }
 
-    private final Map<String, Registro> porCuentaIp = new ConcurrentHashMap<>();
-    private final Map<String, Registro> porCuenta = new ConcurrentHashMap<>();
+    /** Maximo de contadores en memoria por cada mapa (acota la memoria ante ataques con muchas cuentas o IP). */
+    static final long MAX_REGISTROS = 50_000;
+
+    private final Map<String, Registro> porCuentaIp;
+    private final Map<String, Registro> porCuenta;
     private final SimapProperties.Login cfg;
 
     public IntentosLoginService(SimapProperties props) {
         this.cfg = props.seguridad().login();
+        this.porCuentaIp = cache(cfg);
+        this.porCuenta = cache(cfg);
+    }
+
+    /** Cache de Guava: los contadores sin actividad se eliminan solos (reemplaza la limpieza programada). */
+    private static Map<String, Registro> cache(SimapProperties.Login cfg) {
+        return CacheBuilder.newBuilder()
+                .maximumSize(MAX_REGISTROS)
+                .expireAfterAccess(Duration.ofMinutes(Math.max(30, cfg.bloqueoMinutos() * 2L)))
+                .<String, Registro>build()
+                .asMap();
     }
 
     public void verificar(String email, String ip) {
@@ -78,13 +91,6 @@ public class IntentosLoginService {
             }
             return false;
         }
-    }
-
-    @Scheduled(fixedDelayString = "PT10M")
-    public void limpiar() {
-        Instant limite = Instant.now().minus(Duration.ofMinutes(Math.max(30, cfg.bloqueoMinutos() * 2L)));
-        porCuentaIp.entrySet().removeIf(e -> e.getValue().ultimo.isBefore(limite));
-        porCuenta.entrySet().removeIf(e -> e.getValue().ultimo.isBefore(limite));
     }
 
     private static String normal(String email) {

@@ -12,18 +12,50 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 import pe.edu.utp.simap.dto.PaginaDto;
 import pe.edu.utp.simap.dto.ReporteDtos.*;
+import pe.edu.utp.simap.service.ExcelService;
 import pe.edu.utp.simap.service.ReporteService;
 import pe.edu.utp.simap.service.ReporteService.Filtros;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.ContentDisposition;
 
 import java.time.LocalDate;
 import java.util.List;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/reportes")
 @RequiredArgsConstructor
 public class ReporteController {
 
     private final ReporteService reporteService;
+    private final ExcelService excelService;
+
+    /** R5: listado de reportes en Excel (.xlsx) con los mismos filtros del panel (Apache POI). */
+    @GetMapping("/exportar")
+    @PreAuthorize("hasAnyRole('SSOMA','SUPERVISOR','GERENCIA','ADMINISTRADOR')")
+    public ResponseEntity<byte[]> exportar(
+            @RequestParam(required = false) Integer idEstado,
+            @RequestParam(required = false) Integer idTipo,
+            @RequestParam(required = false) Integer idZona,
+            @RequestParam(required = false) Integer idEmpresa,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate desde,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate hasta,
+            @RequestParam(required = false) String texto,
+            @RequestParam(required = false) Boolean anonimo,
+            @RequestParam(required = false) String estadoDni) {
+        var filas = reporteService.paraExportar(new Filtros(idEstado, idTipo, idZona, idEmpresa, desde, hasta, texto, anonimo, estadoDni));
+        log.info("Exportacion Excel de reportes: {} filas", filas.size());
+        return excel(excelService.reportes(filas), "simap-reportes-" + LocalDate.now() + ".xlsx");
+    }
+
+    static ResponseEntity<byte[]> excel(byte[] contenido, String nombre) {
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(ExcelService.TIPO_XLSX))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(nombre).build().toString())
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(contenido);
+    }
 
     /** RF07: SSOMA (y roles de gestion) visualizan todos los reportes. */
     @GetMapping

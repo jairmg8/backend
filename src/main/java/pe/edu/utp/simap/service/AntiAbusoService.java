@@ -1,5 +1,6 @@
 package pe.edu.utp.simap.service;
 
+import com.google.common.cache.CacheBuilder;
 import org.springframework.stereotype.Service;
 import pe.edu.utp.simap.config.SimapProperties;
 import pe.edu.utp.simap.exception.ApiException;
@@ -11,7 +12,6 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * RNF10 - Controles para reducir reportes malintencionados:
@@ -24,11 +24,20 @@ public class AntiAbusoService {
 
     private record Registro(Instant instante, int huellaDescripcion) {}
 
-    private final Map<String, Deque<Registro>> porOrigen = new ConcurrentHashMap<>();
+    /** Maximo de origenes en memoria: acota el consumo aunque lleguen reportes desde muchas IP distintas. */
+    static final long MAX_ORIGENES = 100_000;
+
+    private final Map<String, Deque<Registro>> porOrigen;
     private final SimapProperties.AntiAbuso cfg;
 
     public AntiAbusoService(SimapProperties props) {
         this.cfg = props.antiAbuso();
+        // Cache de Guava: un origen sin reportes durante la ventana se elimina solo.
+        this.porOrigen = CacheBuilder.newBuilder()
+                .maximumSize(MAX_ORIGENES)
+                .expireAfterAccess(Duration.ofMinutes(cfg.ventanaMinutos()))
+                .<String, Deque<Registro>>build()
+                .asMap();
     }
 
     /** Verifica los controles antes de registrar el reporte (no consume cupo). */
